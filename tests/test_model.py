@@ -36,6 +36,29 @@ def test_incremental_decoder_matches_full_forward(model):
     assert torch.allclose(full, inc, atol=1e-4)
 
 
+def test_cosine_attention_incremental_matches_full_forward():
+    """v7 layout: cosine attention in the first encoder block and in the decoder's self-attention."""
+    torch.manual_seed(0)
+    cfg = ModelConfig(vocab_size=64,
+                      encoder=EncoderConfig(d_model=32, n_layers=2, n_heads=4, d_ff=64, subsampling_channels=8, cosine_att_layers=1),
+                      decoder=DecoderConfig(d_model=32, n_layers=2, n_heads=4, d_ff=64, max_len=64, cosine_self_att=[0, 1]))
+    m = HybridASR(cfg).eval()
+    assert m.encoder.blocks[0].att.cosine == 30.0 and m.encoder.blocks[1].att.cosine == 0.0
+    assert [layer.cosine for layer in m.decoder.layers] == [30.0, 30.0]
+    wave = torch.randn(1, 16000)
+    enc, el = m.encode(wave, torch.tensor([16000]))
+    plain = HybridASR(ModelConfig(vocab_size=64, encoder=EncoderConfig(d_model=32, n_layers=2, n_heads=4, d_ff=64, subsampling_channels=8),
+                                  decoder=DecoderConfig(d_model=32, n_layers=2, n_heads=4, d_ff=64, max_len=64))).eval()
+    plain.load_state_dict(m.state_dict())                                    # same weights, no extra tensors
+    assert not torch.allclose(enc, plain.encode(wave, torch.tensor([16000]))[0], atol=1e-4)
+    toks = torch.tensor([[BOS, 5, 9, 12, 7]])
+    valid = torch.ones(1, enc.shape[1], dtype=torch.bool)
+    full = m.decoder(toks, enc, valid)[0]
+    caches, mc = m.decoder.new_cache(), m.decoder.memory_cache(enc)
+    inc = torch.stack([m.decoder.step(toks[:, t], t, caches, mc, torch.zeros(1, dtype=torch.long), valid)[0] for t in range(5)])
+    assert torch.allclose(full, inc, atol=1e-4)
+
+
 def test_beam_search_batched_equals_single(model):
     enc, el = model.encode(torch.randn(3, 12000), torch.tensor([12000, 9000, 6000]))
     joint = attention_beam(model, enc, el, beam=3, max_len=12)

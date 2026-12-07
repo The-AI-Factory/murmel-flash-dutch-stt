@@ -8,7 +8,7 @@ from huggingface_hub import get_token
 from murmel_flash import Transcriber, load_audio
 from murmel_flash.inference import SR
 
-REPO = os.environ.get("MURMEL_TEST_MODEL", "theaifactorybv/murmel-flash-m-v5")
+REPO = os.environ.get("MURMEL_TEST_MODEL", "theaifactorybv/murmel-flash-m-v7")
 
 
 @pytest.fixture(scope="module")

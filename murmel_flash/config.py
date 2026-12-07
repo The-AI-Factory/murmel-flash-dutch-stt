@@ -34,6 +34,8 @@ class EncoderConfig:
     dropout: float = 0.1
     rope_base: float = 10000.0
     xscale: bool = False           # multiply the subsampling output by sqrt(d_model)
+    cosine_att_layers: int = 0     # v7: the first N blocks attend by the angle between query and key
+    cosine_att_scale: float = 30.0 # (attention logit = this x cosine)
 
 
 @dataclass
@@ -44,6 +46,8 @@ class DecoderConfig:
     d_ff: int = 2048
     dropout: float = 0.1
     max_len: int = 512             # positional table size = longest token sequence
+    cosine_self_att: list[int] = field(default_factory=list)   # v7: layers (0-based) with cosine self-attention
+    cosine_att_scale: float = 30.0
 
 
 @dataclass

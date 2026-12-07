@@ -12,6 +12,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .encoder import cosine_bound
 from .tokenizer import PAD
 
 
@@ -48,6 +49,7 @@ class DecoderLayer(nn.Module):
         self.ln3 = nn.LayerNorm(d_model)
         self.ff = nn.Sequential(nn.Linear(d_model, d_ff), nn.SiLU(), nn.Dropout(dropout), nn.Linear(d_ff, d_model))
         self.drop = nn.Dropout(dropout)
+        self.cosine = 0.0                        # > 0: cosine self-attention (encoder.cosine_bound)
 
     def _heads(self, x, n):
         B, T, _ = x.shape
@@ -56,6 +58,7 @@ class DecoderLayer(nn.Module):
     def forward(self, y: torch.Tensor, mem: torch.Tensor, mem_valid: torch.Tensor) -> torch.Tensor:
         B, S, D = y.shape
         q, k, v = self._heads(self.self_qkv(self.ln1(y)), 3)
+        q, k = cosine_bound(q, k, self.cosine, self.dh)
         causal = torch.ones(S, S, dtype=torch.bool, device=y.device).tril()[None, None]
         a = F.scaled_dot_product_attention(q, k, v, attn_mask=causal)
         y = y + self.drop(self.self_out(a.transpose(1, 2).reshape(B, S, D)))
@@ -74,6 +77,7 @@ class DecoderLayer(nn.Module):
         extended in place; mem_k / mem_v (N, H, T, dh) are the utterance memory keys/values."""
         B, S, D = y.shape
         q, k, v = self._heads(self.self_qkv(self.ln1(y)), 3)
+        q, k = cosine_bound(q, k, self.cosine, self.dh)                       # the cache holds the bounded keys
         if cache.get("k") is not None:
             k, v = torch.cat([cache["k"], k], dim=2), torch.cat([cache["v"], v], dim=2)
         cache["k"], cache["v"] = k, v
@@ -86,13 +90,16 @@ class DecoderLayer(nn.Module):
 
 
 class TransformerDecoder(nn.Module):
-    def __init__(self, vocab_size: int, d_model: int, n_layers: int, n_heads: int, d_ff: int, dropout: float, max_len: int = 512):
+    def __init__(self, vocab_size: int, d_model: int, n_layers: int, n_heads: int, d_ff: int, dropout: float, max_len: int = 512,
+                 cosine_self_att=(), cosine_att_scale: float = 30.0):
         super().__init__()
         self.d_model = d_model
         self.embed = nn.Embedding(vocab_size, d_model, padding_idx=PAD)
         self.register_buffer("pos", sinusoidal_positions(max_len, d_model), persistent=False)
         self.drop = nn.Dropout(dropout)
         self.layers = nn.ModuleList([DecoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)])
+        for i in cosine_self_att or ():
+            self.layers[int(i)].cosine = float(cosine_att_scale)
         self.ln = nn.LayerNorm(d_model)
         self.out = nn.Linear(d_model, vocab_size, bias=False)
         self.out.weight = self.embed.weight                     # tied input/output embeddings
