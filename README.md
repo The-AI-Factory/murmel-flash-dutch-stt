@@ -54,10 +54,9 @@ A100. The benchmark is fully reproducible:
 
 | Model | Publisher | Params | FLEURS | Common Voice 17 | MLS | VoxPopuli | Average | Speed (RTFx) |
 |---|---|---|---|---|---|---|---|---|
-| murmel-flash-l-v5 ¹ ² | The AI Factory | 397M | 7.8 | **3.7** | **7.5** | **9.4** | **7.1** | 30 |
-| murmel-flash-l-v7 ¹ | The AI Factory | 397M | 6.6 | 4.0 | 8.5 | 9.5 | **7.1** | 25 |
+| murmel-flash-l-v7 ¹ | The AI Factory | 397M | 6.6 | 4.0 | **8.5** | **9.5** | **7.1** | 25 |
 | Canary 1B v2 | NVIDIA | 978M | 6.0 | 4.4 | 9.8 | 11.2 | 7.9 | 16 |
-| Rumble 2 Flash | Reson8 | 508M | 7.2 | 3.9 | 8.6 | 12.3 | 8.0 | 11 |
+| Rumble 2 Flash | Reson8 | 508M | 7.2 | **3.9** | 8.6 | 12.3 | 8.0 | 11 |
 | **murmel-flash-m-v7** (this package) | The AI Factory | **128M** | 8.0 | 4.9 | 9.7 | 10.2 | 8.2 | 34 |
 | Voxtral Mini 3B | Mistral AI | 4.7B | 5.8 | 5.0 | 9.8 | 14.1 | 8.7 | 7 |
 | murmel-flash-m-v5 (previous version) | The AI Factory | **128M** | 9.7 | 5.1 | 9.4 | 10.6 | 8.7 | 40 |
@@ -66,8 +65,6 @@ A100. The benchmark is fully reproducible:
 | whisper-large-v3-turbo | OpenAI | 809M | 6.0 | 5.8 | 9.6 | 28.4 | 12.5 | 37 |
 
 ¹ Not available as open weights.
-
-² The large model of an earlier generation: in the table, not in the charts.
 
 ### Models available as open weights
 
