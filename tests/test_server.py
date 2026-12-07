@@ -4,7 +4,7 @@ import os
 import pytest
 from huggingface_hub import get_token
 
-REPO = os.environ.get("MURMEL_TEST_MODEL", "theaifactorybv/murmel-flash-m-v5")
+REPO = os.environ.get("MURMEL_TEST_MODEL", "theaifactorybv/murmel-flash-m-v7")
 
 
 @pytest.fixture(scope="module")

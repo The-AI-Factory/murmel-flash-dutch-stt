@@ -73,6 +73,16 @@ class RotaryEmbedding(nn.Module):
         return q * cos + self._rotate_half(q) * sin, k * cos + self._rotate_half(k) * sin
 
 
+def cosine_bound(q: torch.Tensor, k: torch.Tensor, scale: float, dh: int):
+    """Queries and keys for cosine attention (scale > 0): both at unit length times a constant, so that the dot
+    product attention that follows, which divides by sqrt(dh), gives logits of scale x cosine. Used by the v7 models
+    in the first encoder block and in the decoder's self-attention; scale 0 leaves q and k as they are."""
+    if not scale:
+        return q, k
+    s = math.sqrt(scale * math.sqrt(dh))
+    return (s * F.normalize(q.float(), dim=-1)).to(q.dtype), (s * F.normalize(k.float(), dim=-1)).to(k.dtype)
+
+
 class MultiHeadSelfAttention(nn.Module):
     def __init__(self, d_model: int, n_heads: int, rope: RotaryEmbedding):
         super().__init__()
@@ -80,11 +90,13 @@ class MultiHeadSelfAttention(nn.Module):
         self.qkv = nn.Linear(d_model, 3 * d_model)
         self.out = nn.Linear(d_model, d_model)
         self.rope = rope
+        self.cosine = 0.0                        # > 0: cosine attention, the logit is this times cos(query, key)
 
     def forward(self, x: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:
         B, T, D = x.shape
         q, k, v = self.qkv(x).view(B, T, 3, self.h, self.dh).permute(2, 0, 3, 1, 4)
         q, k = self.rope(q, k)
+        q, k = cosine_bound(q, k, self.cosine, self.dh)
         y = F.scaled_dot_product_attention(q, k, v, attn_mask=valid[:, None, None, :])
         return self.out(y.transpose(1, 2).reshape(B, T, D))
 
@@ -139,12 +151,15 @@ class ConformerBlock(nn.Module):
 
 class ConformerEncoder(nn.Module):
     def __init__(self, n_mels: int, d_model: int, n_layers: int, n_heads: int, d_ff: int, conv_kernel: int,
-                 subsampling_channels: int, dropout: float, rope_base: float = 10000.0, xscale: bool = False):
+                 subsampling_channels: int, dropout: float, rope_base: float = 10000.0, xscale: bool = False,
+                 cosine_att_layers: int = 0, cosine_att_scale: float = 30.0):
         super().__init__()
         self.subsampling = ConvSubsampling8x(n_mels, subsampling_channels, d_model)
         self.in_drop = nn.Dropout(dropout)
         rope = RotaryEmbedding(d_model // n_heads, rope_base)
         self.blocks = nn.ModuleList([ConformerBlock(d_model, n_heads, d_ff, conv_kernel, dropout, rope) for _ in range(n_layers)])
+        for blk in self.blocks[:cosine_att_layers]:
+            blk.att.cosine = float(cosine_att_scale)
         self.xscale = math.sqrt(d_model) if xscale else 1.0
 
     def forward(self, feats: torch.Tensor, feat_lengths: torch.Tensor):

@@ -56,7 +56,7 @@ def test_session_emits_finals_at_pauses_and_on_finish():
     assert session.text == " ".join(seg["text"] for seg in finals)
 
 
-REPO = os.environ.get("MURMEL_TEST_MODEL", "theaifactorybv/murmel-flash-m-v5")
+REPO = os.environ.get("MURMEL_TEST_MODEL", "theaifactorybv/murmel-flash-m-v7")
 
 
 @pytest.mark.skipif(not (os.path.isdir(REPO) or get_token()), reason="no released weights available")

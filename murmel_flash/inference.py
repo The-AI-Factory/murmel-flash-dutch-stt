@@ -1,7 +1,7 @@
 """Transcribe audio of any length with a murmel-flash model.
 
     from murmel_flash import Transcriber, load_audio
-    tr = Transcriber.from_pretrained()          # murmel-flash-m-v5
+    tr = Transcriber.from_pretrained()          # murmel-flash-m-v7
     result = tr.transcribe(load_audio("interview.mp3"), hotwords=["Bab el-Mandeb"])
 
 Pipeline: pause-based windows (<= 25 s) -> encoder + CTC head -> gates (no words / music) -> attention beam search
@@ -189,7 +189,7 @@ def join_windows(segments: list[dict], join_gap_s: float, is_sentence_end: Calla
 
 
 # The model this package ships with.
-DEFAULT_MODEL = "theaifactorybv/murmel-flash-m-v5"
+DEFAULT_MODEL = "theaifactorybv/murmel-flash-m-v7"
 
 
 class Transcriber:
@@ -323,7 +323,7 @@ class Transcriber:
     @torch.no_grad()
     def transcribe(self, wave: np.ndarray, mode: str = "beam", beam: int = 4, hotwords: list[str] | None = None,
                    hotword_weight: float = 1.0, min_conf: float = 0.72, join_gap_s: float = 1.0,
-                   batch_s: float | None = None, dense_tps: float = 2.0) -> dict:
+                   batch_s: float | None = None, dense_tps: float = 2.0, whole_clip_s: float = 25.0) -> dict:
         """wave: float32 mono 16 kHz (see load_audio).
         mode: "beam" (attention decoder, best) or "ctc" (CTC only: ~3x faster, ~2 WER points worse).
         hotwords / hotword_weight: domain word list (names, jargon) boosted in beam search; 1.0 is the measured optimum.
@@ -332,12 +332,14 @@ class Transcriber:
             kept. min_conf 0 turns the gate off.
         join_gap_s: windows meeting at a shorter pause are joined into one sentence when the CTC head agrees (0 = off).
         batch_s: padded seconds of audio per encoder call (default 300 on GPU, one window at a time on CPU).
+        whole_clip_s: audio up to this length is decoded as one window, the way the model saw clips in training and the
+            way the benchmark runs; longer audio is cut into windows at pauses. 0 always cuts at pauses.
 
         Returns text, segments (per window: start, end, text, language, words), words, language, duration, seconds,
         rtf, windows, ctc_fallbacks, skipped_windows."""
         t0 = time.time()
-        segments, n_fallback, n_skipped = self.decode_windows(wave, split_windows(wave), mode, beam, hotwords, hotword_weight, min_conf, batch_s,
-                                                                dense_tps)
+        wins = [(0, len(wave))] if 0 < len(wave) <= whole_clip_s * SR else split_windows(wave)
+        segments, n_fallback, n_skipped = self.decode_windows(wave, wins, mode, beam, hotwords, hotword_weight, min_conf, batch_s, dense_tps)
         if join_gap_s > 0:
             join_windows(segments, join_gap_s, lambda t: self._sentence_end_at(wave, t))
         dur, elapsed = len(wave) / SR, time.time() - t0
@@ -372,6 +374,11 @@ def _load_weights(d: Path) -> dict[str, torch.Tensor]:
         sd.setdefault("decoder.out.weight", sd["decoder.embed.weight"])       # tied embedding (safetensors stores it once)
         # v4 checkpoints also carry the trained context module; this package biases word lists with the search-time
         # trie only (biasing.py), so those tensors are not loaded
-        return {k: v for k, v in sd.items() if "ctx" not in k}
+        return {k: v for k, v in sd.items() if not _unused(k)}
     sd = torch.load(d / "best.pt", map_location="cpu")
-    return {k: v for k, v in sd.items() if "ctx" not in k}          # context-module tensors of v3 trainer checkpoints
+    return {k: v for k, v in sd.items() if not _unused(k)}
+
+
+def _unused(key: str) -> bool:
+    """Tensors this package does not use: the context module (v3/v4) and the intermediate CTC heads (v7 training)."""
+    return "ctx" in key or key.startswith("inter_ctc.")
